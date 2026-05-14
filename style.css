@@ -331,7 +331,7 @@ body {
   position: relative;
 }
 .slot:hover { border-color: var(--gray3); opacity: .85; }
-.slot.sel   { background: var(--blue) !important; border-color: var(--blue) !important; }
+.slot.sel   { background: var(--blue) !important; border-color: rgba(255,255,255,.35) !important; }
 .slot.dragging { background: rgba(0,122,255,.45) !important; }
 
 /* date header cells */
@@ -372,7 +372,7 @@ body {
   position: fixed; inset: 0;
   background: rgba(0,0,0,.4);
   backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
-  display: flex; align-items: flex-end;
+  display: flex; align-items: flex-end; justify-content: center;
   z-index: 200;
   opacity: 0; pointer-events: none;
   transition: opacity .3s ease;
@@ -382,8 +382,8 @@ body {
 .sheet {
   background: var(--bg);
   border-radius: 20px 20px 0 0;
-  padding: 0 24px 32px;
-  width: 100%; max-height: 92dvh; overflow-y: auto;
+  padding: 0 24px max(32px, env(safe-area-inset-bottom));
+  width: 100%; max-width: 700px; max-height: 92dvh; overflow-y: auto;
   transform: translateY(100%);
   transition: transform .35s cubic-bezier(.32,.72,0,1);
 }
@@ -448,6 +448,83 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--gray6); border-radius: var(--r-sm);
   padding: 8px 12px;
+}
+
+/* ── Name Gate ── */
+.name-gate {
+  position: fixed; inset: 0;
+  background: var(--bg2);
+  z-index: 900;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+}
+.name-gate-card {
+  background: var(--bg);
+  border-radius: var(--r-lg);
+  padding: 44px 32px 36px;
+  width: 100%; max-width: 400px;
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+.name-gate-logo { font-size: 52px; margin-bottom: 16px; line-height: 1; }
+.name-gate-title { font-size: 22px; font-weight: 700; margin-bottom: 6px; letter-spacing: -.3px; }
+.name-gate-sub   { font-size: 15px; color: var(--label2); margin-bottom: 28px; }
+
+/* ── Round Tabs ── */
+.round-tabs-wrap { margin-bottom: 8px; }
+.group-name-label {
+  font-size: 13px; color: var(--gray); font-weight: 500;
+  margin-bottom: 8px;
+}
+.round-tabs {
+  display: flex; gap: 8px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.round-tabs::-webkit-scrollbar { display: none; }
+.round-tab {
+  flex-shrink: 0;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 14px; font-weight: 600;
+  border: none; cursor: pointer;
+  background: var(--gray6); color: var(--label2);
+  font-family: inherit;
+  transition: all .15s;
+}
+.round-tab:hover  { background: var(--gray5); }
+.round-tab.active { background: var(--blue); color: #fff; }
+.round-tab-add {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 14px; font-weight: 600;
+  border: 1.5px dashed var(--gray3); cursor: pointer;
+  background: none; color: var(--gray);
+  font-family: inherit;
+  transition: all .15s;
+}
+.round-tab-add:hover { border-color: var(--blue); color: var(--blue); }
+
+/* ── Host Badge ── */
+.host-badge {
+  display: inline-flex; align-items: center;
+  background: rgba(255,149,0,.15); color: #b36000;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px; font-weight: 700;
+  margin-left: 4px; vertical-align: middle;
+}
+
+/* ── Add Round Mode (index.html) ── */
+.add-round-banner {
+  background: rgba(0,122,255,.08);
+  border-radius: var(--r);
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  font-size: 14px; color: var(--blue); font-weight: 500;
+  display: flex; align-items: center; gap: 8px;
 }
 
 /* ── Misc ── */

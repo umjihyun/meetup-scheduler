@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "PowerShell(Test-Path *)",
-      "PowerShell(Get-ChildItem *)"
+      "PowerShell(Get-ChildItem *)",
+      "PowerShell(Invoke-WebRequest -Uri \"https://umjihyun.github.io/meetup-scheduler/\" -UseBasicParsing -TimeoutSec 10 | Select-Object StatusCode, StatusDescription)"
     ]
   }
 }
