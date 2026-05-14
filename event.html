@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>약속잡기</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="container">
+    <div class="inner">
+      <a href="index.html" class="back-link">‹ 홈</a>
+      <div class="app-logo">📅</div>
+      <span class="app-name" style="margin-right:auto">약속잡기</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── 로딩 ── -->
+<div id="loading"><div class="spinner"></div></div>
+
+<!-- ── 본문 (로딩 후 표시) ── -->
+<div id="content" class="hidden">
+  <div class="container">
+
+    <!-- 제목 & 공유 -->
+    <div style="padding: 32px 0 8px">
+      <h1 id="ev-title" style="font-size:28px;font-weight:700;letter-spacing:-.4px;margin-bottom:6px"></h1>
+      <p  id="ev-sub"   style="font-size:14px;color:var(--label2);margin-bottom:16px"></p>
+      <div class="share-row">
+        <span class="share-url" id="share-url-text"></span>
+        <button class="btn-copy" id="share-copy-btn" style="padding:8px 14px;font-size:13px">링크 복사</button>
+      </div>
+    </div>
+
+    <!-- 통계 -->
+    <div class="stats-row">
+      <div class="stat-box"><div class="stat-number" id="s-part">0</div><div class="stat-label">참여자</div></div>
+      <div class="stat-box"><div class="stat-number" id="s-date">0</div><div class="stat-label">후보 날짜</div></div>
+      <div class="stat-box"><div class="stat-number" id="s-best">—</div><div class="stat-label">최다 가능</div></div>
+    </div>
+
+    <!-- 최적 시간 -->
+    <div class="card hidden" id="best-card">
+      <div class="section-label">최적의 시간</div>
+      <div class="best-list" id="best-list"></div>
+    </div>
+
+    <!-- 참여자 -->
+    <div class="card">
+      <div class="section-label">참여자</div>
+      <div id="part-list">
+        <div class="empty"><p>아직 참여자가 없어요</p></div>
+      </div>
+    </div>
+
+    <!-- 가능 시간 현황 -->
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+        <div class="section-label" style="margin-bottom:0">가능 시간 현황</div>
+        <div class="legend">
+          <div class="leg-item"><div class="leg-swatch" style="background:var(--gray6)"></div><span>0명</span></div>
+          <div class="leg-swatch" style="background:#aeecc0;border-radius:4px;border:1px solid rgba(0,0,0,.06);width:16px;height:16px"></div>
+          <div class="leg-item"><div class="leg-swatch" style="background:#34C759"></div><span>전원</span></div>
+        </div>
+      </div>
+
+      <div class="grid-wrap" id="result-wrap">
+        <div class="empty" id="grid-empty"><div class="ei">📅</div><p>아직 입력된 가능 시간이 없어요</p></div>
+        <table class="avail-grid hidden" id="result-grid"></table>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+  </div>
+</div>
+
+<!-- ── FAB ── -->
+<button class="fab" id="fab" style="display:none">
+  <span style="font-size:20px;line-height:1">+</span> 내 가능 시간 추가하기
+</button>
+
+<!-- ── 모달 (iOS 시트) ── -->
+<div class="overlay" id="overlay">
+  <div class="sheet" id="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">내 가능 시간 선택</h2>
+
+    <div class="form-group">
+      <label class="form-label">이름</label>
+      <input type="text" class="form-input" id="p-name" placeholder="이름을 입력하세요" maxlength="20">
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">가능한 시간 클릭 또는 드래그로 선택</label>
+      <div class="grid-wrap" style="margin:0;padding:0 0 4px">
+        <table class="avail-grid" id="input-grid"></table>
+      </div>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn btn-secondary" id="cancel-btn">취소</button>
+      <button class="btn btn-green"     id="save-btn">저장하기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tooltip & Toast ── -->
+<div class="tip"   id="tip"></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script>
+// ── 초기화 ────────────────────────────────────────
+const params  = new URLSearchParams(location.search);
+const eventId = params.get('id');
+if (!eventId) location.href = 'index.html';
+
+let evData    = null;
+let responses = [];
+const mySlots = new Set();
+let dragging  = false;
+let dragMode  = 'add';  // 'add' | 'remove'
+
+// ── 날짜/시간 포맷 유틸 ───────────────────────────
+function pad(n) { return String(n).padStart(2,'0'); }
+
+function fmtDateShort(k) {
+  const [,m,d] = k.split('-').map(Number);
+  return `${m}/${d}`;
+}
+function fmtDateLong(k) {
+  const [y,m,d] = k.split('-').map(Number);
+  const DOW = ['일','월','화','수','목','금','토'];
+  return `${m}월 ${d}일 (${DOW[new Date(y,m-1,d).getDay()]})`;
+}
+function dowClass(k) {
+  const [y,m,d] = k.split('-').map(Number);
+  const dow = new Date(y,m-1,d).getDay();
+  return dow === 0 ? 'dh-sun' : dow === 6 ? 'dh-sat' : '';
+}
+function fmtTime(t) {
+  const h = parseInt(t);
+  if (h < 12) return `오전 ${h}시`;
+  if (h === 12) return '낮 12시';
+  return `오후 ${h-12}시`;
+}
+function slotKey(date, time) { return `${date}_${time}`; }
+function escH(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── 색상 ──────────────────────────────────────────
+function slotColor(count, total) {
+  if (!count || !total) return 'var(--gray6)';
+  const r = count / total;
+  if (r >= 1)    return '#34C759';
+  if (r >= 0.75) return '#6ddd87';
+  if (r >= 0.5)  return '#96e8a8';
+  if (r >= 0.25) return '#bff0cc';
+  return '#d9f5e0';
+}
+
+// ── 이벤트 로드 ───────────────────────────────────
+async function loadEvent() {
+  try {
+    const snap = await db.collection('events').doc(eventId).get();
+    if (!snap.exists) {
+      document.getElementById('loading').innerHTML =
+        '<div class="empty" style="padding-top:80px"><div class="ei">😅</div><p>약속을 찾을 수 없어요</p></div>';
+      return;
+    }
+
+    evData = snap.data();
+    document.title = `${evData.title} — 약속잡기`;
+    document.getElementById('ev-title').textContent = evData.title;
+    document.getElementById('s-date').textContent   = evData.dates.length;
+
+    const ts    = evData.timeSlots;
+    const fromT = fmtTime(ts[0]);
+    const toH   = parseInt(ts[ts.length - 1]) + 1;
+    const toT   = toH < 12 ? `오전 ${toH}시` : toH === 12 ? '낮 12시' : `오후 ${toH-12}시`;
+    const dateRange = evData.dates.length <= 3
+      ? evData.dates.map(fmtDateLong).join(', ')
+      : `${fmtDateLong(evData.dates[0])} 외 ${evData.dates.length - 1}일`;
+    document.getElementById('ev-sub').textContent = `${dateRange} · ${fromT}~${toT}`;
+
+    const pageUrl = location.href.split('?')[0] + `?id=${eventId}`;
+    document.getElementById('share-url-text').textContent = pageUrl;
+    document.getElementById('share-copy-btn').onclick = () => copyText(pageUrl, document.getElementById('share-copy-btn'));
+
+    buildInputGrid();
+
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('content').classList.remove('hidden');
+    document.getElementById('fab').style.display = '';
+
+    // 실시간 업데이트
+    db.collection('events').doc(eventId).collection('responses')
+      .orderBy('createdAt', 'asc')
+      .onSnapshot(s => {
+        responses = s.docs.map(d => ({ id: d.id, ...d.data() }));
+        updateUI();
+      });
+
+  } catch (e) {
+    console.error(e);
+    document.getElementById('loading').innerHTML =
+      '<div class="empty" style="padding-top:80px"><div class="ei">⚠️</div><p>오류가 발생했어요.<br>Firebase 설정을 확인해주세요.</p></div>';
+  }
+}
+
+// ── 입력 그리드 생성 ──────────────────────────────
+function buildInputGrid() {
+  const { dates, timeSlots } = evData;
+  let html = '<thead><tr><th class="time-col"></th>';
+  dates.forEach(k => {
+    const [,m,d] = k.split('-').map(Number);
+    html += `<th><div class="dh ${dowClass(k)}"><div class="dh-day">${m}/${d}</div><div class="dh-dow">${['일','월','화','수','목','금','토'][new Date(...k.split('-').map(Number)).getDay()]}</div></div></th>`;
+  });
+  html += '</tr></thead><tbody>';
+  timeSlots.forEach(t => {
+    html += `<tr><td class="time-col">${fmtTime(t)}</td>`;
+    dates.forEach(k => {
+      html += `<td class="slot" data-key="${slotKey(k,t)}"></td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody>';
+
+  const grid = document.getElementById('input-grid');
+  grid.innerHTML = html;
+
+  attachGridInteraction(grid);
+}
+
+function attachGridInteraction(grid) {
+  const cells = grid.querySelectorAll('.slot');
+
+  function applyCell(cell) {
+    const key = cell.dataset.key;
+    if (dragMode === 'add') {
+      mySlots.add(key);
+      cell.classList.add('sel');
+      cell.classList.remove('dragging');
+    } else {
+      mySlots.delete(key);
+      cell.classList.remove('sel', 'dragging');
+    }
+  }
+
+  cells.forEach(cell => {
+    cell.addEventListener('mousedown', e => {
+      e.preventDefault();
+      dragging = true;
+      dragMode = mySlots.has(cell.dataset.key) ? 'remove' : 'add';
+      applyCell(cell);
+    });
+    cell.addEventListener('mouseenter', () => {
+      if (!dragging) return;
+      applyCell(cell);
+    });
+  });
+
+  document.addEventListener('mouseup', () => { dragging = false; });
+
+  // ── 터치 지원 ──────────────────────────────
+  grid.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const cell = e.touches[0] && elemFromTouch(e.touches[0]);
+    if (!cell) return;
+    dragging = true;
+    dragMode = mySlots.has(cell.dataset.key) ? 'remove' : 'add';
+    applyCell(cell);
+  }, { passive: false });
+
+  grid.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    e.preventDefault();
+    const cell = elemFromTouch(e.touches[0]);
+    if (cell) applyCell(cell);
+  }, { passive: false });
+
+  grid.addEventListener('touchend', () => { dragging = false; });
+}
+
+function elemFromTouch(touch) {
+  const el = document.elementFromPoint(touch.clientX, touch.clientY);
+  return el && el.classList.contains('slot') ? el : null;
+}
+
+// ── 결과 UI 업데이트 ──────────────────────────────
+function updateUI() {
+  const { dates, timeSlots } = evData;
+  const total = responses.length;
+
+  document.getElementById('s-part').textContent = total;
+
+  // 참여자 목록
+  const partEl = document.getElementById('part-list');
+  if (!total) {
+    partEl.innerHTML = '<div class="empty"><p>아직 참여자가 없어요</p></div>';
+  } else {
+    partEl.innerHTML = `<div class="part-list">${
+      responses.map(r => `<div class="part-badge"><div class="part-dot"></div>${escH(r.name)}</div>`).join('')
+    }</div>`;
+  }
+
+  // 슬롯별 카운트
+  const counts = {};
+  dates.forEach(k => timeSlots.forEach(t => {
+    const key = slotKey(k, t);
+    counts[key] = responses.filter(r => r.slots && r.slots.includes(key)).length;
+  }));
+
+  // 최대 카운트
+  const maxCount = Math.max(0, ...Object.values(counts));
+  document.getElementById('s-best').textContent = maxCount ? `${maxCount}명` : '—';
+
+  // 최적 시간
+  if (maxCount > 0) {
+    const best = Object.entries(counts).filter(([,v]) => v === maxCount).map(([k]) => k);
+
+    // 날짜별 그룹, 연속 슬롯 합치기
+    const byDate = {};
+    best.forEach(key => {
+      const [date, time] = key.split('_');
+      (byDate[date] = byDate[date] || []).push(time);
+    });
+
+    const bestItems = Object.entries(byDate)
+      .sort(([a],[b]) => a.localeCompare(b))
+      .slice(0, 3)
+      .map(([date, times], i) => {
+        times.sort();
+        const groups = groupConsecutive(times);
+        const timeStr = groups.map(([s, e]) =>
+          s === e ? fmtTime(s) : `${fmtTime(s)}~${fmtTimeEnd(e)}`
+        ).join(', ');
+        const medals = ['🥇','🥈','🥉'];
+        return `<div class="best-item">
+          <div class="best-item-icon">${medals[i]}</div>
+          <div class="best-item-info">
+            <h4>${fmtDateLong(date)}</h4>
+            <p>${timeStr}</p>
+          </div>
+          <div class="best-count">${maxCount}/${total}명</div>
+        </div>`;
+      }).join('');
+
+    document.getElementById('best-list').innerHTML = bestItems;
+    document.getElementById('best-card').classList.remove('hidden');
+  } else {
+    document.getElementById('best-card').classList.add('hidden');
+  }
+
+  // 결과 그리드
+  updateResultGrid(counts, total);
+}
+
+function groupConsecutive(times) {
+  if (!times.length) return [];
+  const groups = [];
+  let start = times[0], prev = times[0];
+  for (let i = 1; i < times.length; i++) {
+    if (parseInt(times[i]) === parseInt(prev) + 1) { prev = times[i]; }
+    else { groups.push([start, prev]); start = prev = times[i]; }
+  }
+  groups.push([start, prev]);
+  return groups;
+}
+
+function fmtTimeEnd(t) {
+  const h = parseInt(t) + 1;
+  if (h < 12) return `오전 ${h}시`;
+  if (h === 12) return '낮 12시';
+  return `오후 ${h-12}시`;
+}
+
+function updateResultGrid(counts, total) {
+  const { dates, timeSlots } = evData;
+  const grid  = document.getElementById('result-grid');
+  const empty = document.getElementById('grid-empty');
+
+  if (!total) {
+    grid.classList.add('hidden');
+    empty.style.display = '';
+    return;
+  }
+  grid.classList.remove('hidden');
+  empty.style.display = 'none';
+
+  let html = '<thead><tr><th class="time-col"></th>';
+  dates.forEach(k => {
+    const [,m,d] = k.split('-').map(Number);
+    html += `<th><div class="dh ${dowClass(k)}"><div class="dh-day">${m}/${d}</div><div class="dh-dow">${['일','월','화','수','목','금','토'][new Date(...k.split('-').map(Number)).getDay()]}</div></div></th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  timeSlots.forEach(t => {
+    html += `<tr><td class="time-col">${fmtTime(t)}</td>`;
+    dates.forEach(k => {
+      const key    = slotKey(k, t);
+      const cnt    = counts[key] || 0;
+      const bg     = slotColor(cnt, total);
+      const names  = responses.filter(r => r.slots && r.slots.includes(key)).map(r => escH(r.name)).join(', ');
+      const tip    = cnt ? `${cnt}명 가능: ${names}` : '아무도 없음';
+      html += `<td class="slot" style="background:${bg};cursor:default"
+                   data-cnt="${cnt}" data-tip="${escH(tip)}"
+                   data-time="${escH(fmtTime(t))}" data-date="${escH(fmtDateLong(k))}"></td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  grid.innerHTML = html;
+
+  // 툴팁
+  const tip = document.getElementById('tip');
+  grid.querySelectorAll('.slot').forEach(cell => {
+    cell.addEventListener('mouseenter', e => {
+      tip.innerHTML = `<strong>${cell.dataset.date} ${cell.dataset.time}</strong><br>${cell.dataset.tip}`;
+      tip.classList.add('on');
+    });
+    cell.addEventListener('mousemove', e => {
+      tip.style.left = Math.min(e.clientX + 14, innerWidth - 240) + 'px';
+      tip.style.top  = (e.clientY - 64) + 'px';
+    });
+    cell.addEventListener('mouseleave', () => tip.classList.remove('on'));
+  });
+}
+
+// ── 모달 ──────────────────────────────────────────
+const overlay = document.getElementById('overlay');
+
+function openSheet() {
+  mySlots.clear();
+  document.getElementById('p-name').value = localStorage.getItem('lastPName') || '';
+  document.querySelectorAll('#input-grid .slot').forEach(c => c.classList.remove('sel','dragging'));
+  overlay.classList.add('open');
+  setTimeout(() => document.getElementById('p-name').focus(), 400);
+}
+function closeSheet() { overlay.classList.remove('open'); }
+
+document.getElementById('fab').addEventListener('click', openSheet);
+document.getElementById('cancel-btn').addEventListener('click', closeSheet);
+overlay.addEventListener('click', e => { if (e.target === overlay) closeSheet(); });
+
+document.getElementById('save-btn').addEventListener('click', async () => {
+  const name = document.getElementById('p-name').value.trim();
+  if (!name)           return showToast('이름을 입력해주세요');
+  if (!mySlots.size)   return showToast('가능한 시간을 하나 이상 선택해주세요');
+
+  const btn = document.getElementById('save-btn');
+  btn.textContent = '저장 중…';
+  btn.disabled = true;
+
+  try {
+    await db.collection('events').doc(eventId).collection('responses').add({
+      name,
+      slots: [...mySlots],
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    localStorage.setItem('lastPName', name);
+    closeSheet();
+    showToast(`${name}님의 가능 시간이 저장됐어요! 🎉`);
+  } catch (e) {
+    console.error(e);
+    showToast('저장 중 오류가 발생했어요');
+  } finally {
+    btn.textContent = '저장하기';
+    btn.disabled = false;
+  }
+});
+
+// ── 링크 복사 ─────────────────────────────────────
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = '복사됨!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = orig; btn.classList.remove('copied'); }, 2000);
+  });
+}
+
+// ── Toast ─────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  setTimeout(() => t.classList.remove('on'), 2600);
+}
+
+// ── 시작 ──────────────────────────────────────────
+loadEvent();
+</script>
+</body>
+</html>

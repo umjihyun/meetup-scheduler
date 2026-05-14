@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>약속잡기</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="container">
+    <div class="inner">
+      <div class="app-logo">📅</div>
+      <span class="app-name">약속잡기</span>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+  <div class="hero">
+    <h1>언제 만날까요?</h1>
+    <p>각자 가능한 시간을 입력하면 겹치는 시간을 찾아드려요</p>
+  </div>
+
+  <!-- ── 약속 만들기 폼 ── -->
+  <div class="card" id="create-card">
+    <h2 class="card-title">새 약속 만들기</h2>
+
+    <div class="form-group">
+      <label class="form-label">약속 이름</label>
+      <input type="text" class="form-input" id="event-title"
+             placeholder="예: 주말 저녁 약속" maxlength="80">
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">날짜 선택 (여러 날 가능)</label>
+
+      <div class="cal-header">
+        <button class="cal-nav" id="cal-prev">‹</button>
+        <span class="cal-month" id="cal-month-label"></span>
+        <button class="cal-nav" id="cal-next">›</button>
+      </div>
+
+      <div class="cal-weekdays">
+        <div class="cal-weekday sun">일</div>
+        <div class="cal-weekday">월</div>
+        <div class="cal-weekday">화</div>
+        <div class="cal-weekday">수</div>
+        <div class="cal-weekday">목</div>
+        <div class="cal-weekday">금</div>
+        <div class="cal-weekday sat">토</div>
+      </div>
+
+      <div class="cal-days" id="cal-days"></div>
+
+      <div class="date-chips" id="date-chips">
+        <span class="chips-placeholder">날짜를 선택하세요</span>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">시간 범위</label>
+      <div class="time-range">
+        <select class="time-select" id="time-from"></select>
+        <span class="time-sep">부터</span>
+        <select class="time-select" id="time-to"></select>
+        <span class="time-sep">까지</span>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" id="create-btn">약속 만들기</button>
+  </div>
+
+  <!-- ── 성공 상태 ── -->
+  <div class="card hidden" id="success-card">
+    <div class="success-box">
+      <div class="success-icon">🎉</div>
+      <h2>약속이 만들어졌어요!</h2>
+      <p>아래 링크를 친구들에게 공유하면<br>각자 가능한 시간을 입력할 수 있어요</p>
+      <div class="link-box">
+        <span class="link-text" id="link-text"></span>
+        <button class="btn-copy" id="copy-btn">복사</button>
+      </div>
+      <button class="btn btn-primary" id="go-btn">약속 페이지로 이동 →</button>
+    </div>
+  </div>
+
+  <div class="spacer"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script>
+// ── 상태 ──────────────────────────────────────────
+let calYear  = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+const selectedDates = new Set();
+
+// ── 시간 옵션 생성 ─────────────────────────────────
+function makeTimeOptions() {
+  const opts = [];
+  for (let h = 6; h <= 23; h++) {
+    const label = h < 12 ? `오전 ${h}시` : h === 12 ? '낮 12시' : `오후 ${h - 12}시`;
+    opts.push({ v: `${String(h).padStart(2, '0')}:00`, label });
+  }
+  return opts;
+}
+
+const timeOpts = makeTimeOptions();
+const fromSel  = document.getElementById('time-from');
+const toSel    = document.getElementById('time-to');
+
+timeOpts.forEach(o => {
+  fromSel.innerHTML += `<option value="${o.v}">${o.label}</option>`;
+  toSel.innerHTML   += `<option value="${o.v}">${o.label}</option>`;
+});
+fromSel.value = '09:00';
+toSel.value   = '21:00';
+
+// ── 달력 ──────────────────────────────────────────
+function renderCal() {
+  const NAMES = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
+  document.getElementById('cal-month-label').textContent = `${calYear}년 ${NAMES[calMonth]}`;
+
+  const today    = new Date(); today.setHours(0,0,0,0);
+  const firstDow = new Date(calYear, calMonth, 1).getDay();
+  const lastDate = new Date(calYear, calMonth + 1, 0).getDate();
+  const DOWS     = ['sun','','','','','','sat'];
+
+  let html = '';
+  for (let i = 0; i < firstDow; i++) html += '<button class="cal-day empty" disabled></button>';
+
+  for (let d = 1; d <= lastDate; d++) {
+    const date    = new Date(calYear, calMonth, d);
+    const key     = toKey(date);
+    const dow     = date.getDay();
+    const isPast  = date < today;
+    const isSel   = selectedDates.has(key);
+    let cls = 'cal-day';
+    if (DOWS[dow]) cls += ' ' + DOWS[dow];
+    if (date.getTime() === today.getTime()) cls += ' today';
+    if (isSel)  cls += ' selected';
+    if (isPast) cls += ' disabled';
+    html += `<button class="${cls}" ${isPast ? 'disabled' : ''} data-k="${key}">${d}</button>`;
+  }
+
+  document.getElementById('cal-days').innerHTML = html;
+  document.querySelectorAll('.cal-day:not(.empty):not(.disabled)').forEach(btn =>
+    btn.addEventListener('click', () => toggleDate(btn.dataset.k))
+  );
+}
+
+function toggleDate(key) {
+  selectedDates.has(key) ? selectedDates.delete(key) : selectedDates.add(key);
+  renderCal();
+  renderChips();
+}
+
+function renderChips() {
+  const el = document.getElementById('date-chips');
+  if (!selectedDates.size) {
+    el.innerHTML = '<span class="chips-placeholder">날짜를 선택하세요</span>';
+    return;
+  }
+  el.innerHTML = [...selectedDates].sort().map(k => `
+    <div class="chip">
+      ${fmtDateLong(k)}
+      <button class="chip-remove" data-k="${k}" title="삭제">×</button>
+    </div>
+  `).join('');
+  el.querySelectorAll('.chip-remove').forEach(b => b.addEventListener('click', () => toggleDate(b.dataset.k)));
+}
+
+document.getElementById('cal-prev').addEventListener('click', () => {
+  calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
+  renderCal();
+});
+document.getElementById('cal-next').addEventListener('click', () => {
+  calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
+  renderCal();
+});
+
+// ── 날짜 유틸 ─────────────────────────────────────
+function toKey(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+function pad(n) { return String(n).padStart(2,'0'); }
+
+function fmtDateLong(k) {
+  const [y,m,d] = k.split('-').map(Number);
+  const DOW = ['일','월','화','수','목','금','토'];
+  return `${m}월 ${d}일 (${DOW[new Date(y,m-1,d).getDay()]})`;
+}
+
+// ── 약속 만들기 ────────────────────────────────────
+document.getElementById('create-btn').addEventListener('click', async () => {
+  const title   = document.getElementById('event-title').value.trim();
+  const fromVal = fromSel.value;
+  const toVal   = toSel.value;
+
+  if (!title)               return showToast('약속 이름을 입력해주세요');
+  if (!selectedDates.size)  return showToast('날짜를 하나 이상 선택해주세요');
+  if (fromVal >= toVal)     return showToast('종료 시간은 시작 시간 이후여야 해요');
+
+  const slots = [];
+  for (let h = parseInt(fromVal); h < parseInt(toVal); h++)
+    slots.push(`${pad(h)}:00`);
+
+  const btn = document.getElementById('create-btn');
+  btn.textContent = '만드는 중…';
+  btn.disabled = true;
+
+  try {
+    const ref = await db.collection('events').add({
+      title,
+      dates:     [...selectedDates].sort(),
+      timeSlots: slots,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    const base     = window.location.href.split('?')[0].replace(/index\.html$/, '');
+    const eventUrl = `${base}event.html?id=${ref.id}`;
+
+    document.getElementById('link-text').textContent = eventUrl;
+    document.getElementById('create-card').classList.add('hidden');
+    document.getElementById('success-card').classList.remove('hidden');
+
+    document.getElementById('copy-btn').onclick = () => copyLink(eventUrl);
+    document.getElementById('go-btn').onclick   = () => { window.location.href = eventUrl; };
+
+  } catch (e) {
+    console.error(e);
+    showToast('오류가 발생했어요. Firebase 설정을 확인해주세요.');
+    btn.textContent = '약속 만들기';
+    btn.disabled = false;
+  }
+});
+
+function copyLink(url) {
+  navigator.clipboard.writeText(url).then(() => {
+    const b = document.getElementById('copy-btn');
+    b.textContent = '복사됨!';
+    b.classList.add('copied');
+    setTimeout(() => { b.textContent = '복사'; b.classList.remove('copied'); }, 2000);
+  });
+}
+
+// ── Toast ─────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  setTimeout(() => t.classList.remove('on'), 2600);
+}
+
+// ── Init ──────────────────────────────────────────
+renderCal();
+</script>
+</body>
+</html>
